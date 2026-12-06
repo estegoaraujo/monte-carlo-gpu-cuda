@@ -26,8 +26,11 @@ project(monte_carlo_gpu_cuda LANGUAGES CXX)
 option(MC_USE_FLOAT "Usar precision float en lugar de double" OFF)
 option(MC_ENABLE_CUDA "Intentar compilar la parte de GPU (CUDA)" ON)
 
-# Arquitecturas CUDA objetivo (ajusta a tu GPU; 70=Volta,75=Turing,
+# Arquitecturas CUDA objetivo (ajusta a tu GPU; 70=Volta,75=Turing/GTX16xx,
 # 80=Ampere A100,86=Ampere RTX30,89=Ada RTX40,90=Hopper).
+# Se puede sobreescribir al configurar, p.ej. para una GTX 1650 (Turing, sm_75):
+#   cmake -S . -B build -DCMAKE_CUDA_ARCHITECTURES=75
+# Compilar solo para tu arquitectura acelera el build y reduce el binario.
 set(CMAKE_CUDA_ARCHITECTURES "70;75;80;86;89" CACHE STRING "CUDA archs")
 
 set(CMAKE_CXX_STANDARD 23)

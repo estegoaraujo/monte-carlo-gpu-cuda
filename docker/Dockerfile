@@ -73,8 +73,13 @@ RUN chmod +x docker/build_and_run.sh analysis/*.py || true
 # Compilacion en tiempo de build (asi el contenedor arranca listo). Si por
 # alguna razon se quisiera recompilar en runtime, build_and_run.sh lo hace.
 # Nota: la compilacion de CUDA no requiere GPU presente, solo el toolkit.
+# Arquitectura(s) CUDA para las que compilar. Por defecto 75 (Turing, cubre la
+# GTX 1650 y toda la serie GTX 16xx / RTX 20xx). Se puede cambiar al construir:
+#   docker build --build-arg CUDA_ARCH=86 -t mc-gpu -f docker/Dockerfile .
+ARG CUDA_ARCH=75
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CUDA_HOST_COMPILER=g++-13 \
+        -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH} \
     && cmake --build build -j
 
 # Punto de entrada: ejecuta el flujo completo (barrido + graficas).
