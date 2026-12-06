@@ -75,7 +75,13 @@ if(MC_ENABLE_CUDA)
     check_language(CUDA)
     if(CMAKE_CUDA_COMPILER)
         enable_language(CUDA)
-        set(CMAKE_CUDA_STANDARD 17)          # device code en C++17 (amplio soporte)
+        # El codigo .cu (host+device) se compila con nvcc en C++20. NO se usa
+        # C++23 aqui: forzar -std=c++23 solo en el host mientras el device va en
+        # un estandar menor hace que nvcc tropiece con construcciones C++23 de
+        # los headers del sistema de g++-13 (if consteval, char8_t, 0.0bf16...).
+        # C++20 lo soporta nvcc 12.4 de forma coherente para host y device, y es
+        # suficiente para los .cu. El C++23 solo lo necesita la parte CPU.
+        set(CMAKE_CUDA_STANDARD 20)
         set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
         find_package(CUDAToolkit REQUIRED)   # provee curand y cublas
@@ -86,9 +92,6 @@ if(MC_ENABLE_CUDA)
         set_target_properties(mc_curand PROPERTIES
             CUDA_SEPARABLE_COMPILATION ON)
         target_compile_definitions(mc_curand PRIVATE ${MC_PRECISION_DEFS})
-        # El host de los .cu se compila en C++23 por el host compiler.
-        target_compile_options(mc_curand PRIVATE
-            $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-std=c++23>)
         target_link_libraries(mc_curand PRIVATE
             CUDA::curand
             CUDA::cublas
