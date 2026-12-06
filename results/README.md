@@ -40,8 +40,25 @@ contiene:
 
 ## Hallazgos
 
-| Caso | Dim | Umbral de speedup (GPU > CPU) |
-|------|-----|-------------------------------|
-| quarter_circle (pi) | 1 | N ≈ 1e6 |
+Umbral de speedup = primer N (del barrido log, 1e3..1e8) donde el tiempo total
+de la GPU (computo + transferencias) es menor que el de la CPU.
 
-(Se irán añadiendo más casos a medida que se ejecuten.)
+| Caso            | Dim | Valor analitico | Umbral de speedup (GPU > CPU) | Carpeta               |
+|-----------------|-----|-----------------|-------------------------------|-----------------------|
+| quarter_circle  | 1   | pi              | N ≈ 1e6                       | `quarter_circle_d1/`  |
+| exp_x           | 1   | e - 1           | N ≈ 1e6                       | `exp_x_d1/`           |
+| sum_coords      | 6   | d/2 = 3.0       | N ≈ 1e5                       | `sum_coords_d6/`      |
+| unit_ball       | 4   | V_4 / 2^4       | N ≈ 1e5                       | `unit_ball_d4/`       |
+
+### Observacion
+
+Los integrandos **1D** cruzan en N ≈ 1e6, mientras que los **multidimensionales**
+(4D, 6D) cruzan antes, en N ≈ 1e5. El motivo: en dimension mayor, cada muestra
+Monte Carlo requiere generar mas numeros aleatorios y mas trabajo de evaluacion,
+por lo que el computo pesa mas frente al overhead fijo (transferencias y
+lanzamiento de kernels). Como la GPU paraleliza ese computo, amortiza su coste a
+tamaños de muestra menores. En otras palabras, **la ventaja de la GPU aparece
+antes cuanto mas costoso es evaluar el integrando**.
+
+Todos los casos se ejecutaron con precision `double` y reduccion por kernel
+(memoria compartida). Ver las subcarpetas para los CSV y las graficas.
