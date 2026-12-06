@@ -1,0 +1,2 @@
+# Esta carpeta guarda los resultados generados (results.csv y graficas .png).
+# Se mantiene en el repo con este archivo; su contenido generado esta en .gitignore.

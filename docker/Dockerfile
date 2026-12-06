@@ -1,0 +1,82 @@
+# =============================================================================
+# Dockerfile  -  Proyecto 30: Monte Carlo en GPU (CUDA/cuRAND) vs CPU (C++23)
+#
+# Imagen base oficial de NVIDIA con el toolkit de CUDA (nvcc, cuRAND, cuBLAS)
+# sobre Ubuntu 22.04. Incluye un compilador de host con soporte C++23 (g++-13)
+# y las dependencias de Python para el analisis.
+#
+# El contenedor construye todo con CMake:
+#   - mc_cpu, mc_cpu_asan (siempre)
+#   - mc_curand           (si el build ve el toolkit CUDA; aqui siempre lo ve)
+#
+# -----------------------------------------------------------------------------
+# COMO EVALUAR (resumen, ver README.md para el detalle):
+#
+#   # 1. Construir la imagen
+#   docker build -t mc-gpu -f docker/Dockerfile .
+#
+#   # 2a. Ejecutar CON GPU (requiere nvidia-container-toolkit en el host):
+#   docker run --rm --gpus all mc-gpu
+#
+#   # 2b. Ejecutar SIN GPU (solo demuestra la parte CPU; la GPU se omite):
+#   docker run --rm mc-gpu bash -lc './docker/build_and_run.sh --cpu-only'
+#
+# Por defecto el CMD corre el script build_and_run.sh, que compila (si hace
+# falta), ejecuta el barrido y genera las graficas en /work/data.
+# =============================================================================
+
+# devel trae nvcc + headers de cuRAND/cuBLAS (runtime solo no basta para compilar).
+FROM nvidia/cuda:12.4.1-devel-ubuntu22.04
+
+# Evitar prompts interactivos de apt.
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Variables para que el runtime de NVIDIA exponga la GPU dentro del contenedor.
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+# -----------------------------------------------------------------------------
+# Dependencias del sistema:
+#   - build-essential, cmake, ninja : compilacion
+#   - g++-13                         : host compiler con C++23 completo
+#   - python3 + pip + libs          : scripts de analisis (numpy/pandas/matplotlib)
+#   - git                           : conveniencia
+# -----------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        ninja-build \
+        g++-13 \
+        gcc-13 \
+        python3 \
+        python3-pip \
+        git \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Usar g++-13 / gcc-13 como compiladores por defecto (C++23 completo).
+RUN update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-13 100 \
+    && update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-13 100
+
+# Dependencias de Python para el analisis (graficas y tablas).
+RUN pip3 install --no-cache-dir numpy pandas matplotlib
+
+# -----------------------------------------------------------------------------
+# Copiar el proyecto y compilar.
+# -----------------------------------------------------------------------------
+WORKDIR /work
+COPY . /work
+
+# Asegurar que los scripts son ejecutables.
+RUN chmod +x docker/build_and_run.sh analysis/*.py || true
+
+# Compilacion en tiempo de build (asi el contenedor arranca listo). Si por
+# alguna razon se quisiera recompilar en runtime, build_and_run.sh lo hace.
+# Nota: la compilacion de CUDA no requiere GPU presente, solo el toolkit.
+RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CUDA_HOST_COMPILER=g++-13 \
+    && cmake --build build -j
+
+# Punto de entrada: ejecuta el flujo completo (barrido + graficas).
+# Se puede sobreescribir el comando al hacer `docker run ... <otro comando>`.
+CMD ["bash", "docker/build_and_run.sh"]

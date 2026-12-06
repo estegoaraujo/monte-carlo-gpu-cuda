@@ -1,0 +1,24 @@
+# Build
+/build/
+/build_cmake/
+*.o
+*.obj
+*.exe
+*.out
+
+# Resultados generados (se conserva la carpeta data/ via .gitkeep)
+/data/*.csv
+/data/*.png
+!/data/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+*.swp
