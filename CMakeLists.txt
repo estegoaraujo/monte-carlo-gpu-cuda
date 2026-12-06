@@ -78,29 +78,29 @@ if(MC_ENABLE_CUDA)
     check_language(CUDA)
     if(CMAKE_CUDA_COMPILER)
         enable_language(CUDA)
-        # El codigo .cu (host+device) se compila con nvcc en C++20. NO se usa
-        # C++23 aqui: forzar -std=c++23 solo en el host mientras el device va en
-        # un estandar menor hace que nvcc tropiece con construcciones C++23 de
-        # los headers del sistema de g++-13 (if consteval, char8_t, 0.0bf16...).
-        # C++20 lo soporta nvcc 12.4 de forma coherente para host y device.
-        # El estandar se fija por-target (abajo), NO globalmente, para no
-        # inducir el dialecto CUDA23 que CMake 3.22 desconoce.
+        # Estandar C++ para los .cu: lo pasamos como flag CRUDO a nvcc
+        # (-std=c++17), NO con la propiedad CUDA_STANDARD. Motivo: el CMake 3.22
+        # de Ubuntu 22.04 no sabe traducir los dialectos CUDA17/CUDA20/CUDA23 a
+        # un flag y aborta la generacion ("does not know the compile flags...").
+        # Pasando el flag directo evitamos por completo ese mecanismo.
+        #
+        # Usamos C++17 (el default de nvcc 12.4) porque es suficiente para los
+        # .cu y no arrastra construcciones nuevas de los headers de g++-13. El
+        # error de headers que vimos antes NO era por C++17, sino por forzar
+        # -std=c++23 solo en el host; eso ya se elimino. El target CPU sigue en
+        # C++23 por su cuenta (target_compile_features mas arriba).
 
         find_package(CUDAToolkit REQUIRED)   # provee curand y cublas
 
         add_executable(mc_curand
             src/gpu/mc_curand.cu
             src/gpu/mc_cublas_red.cu)
-        # C++20 SOLO para este target CUDA. CMake 3.22 conoce los dialectos
-        # CUDA17 y CUDA20 (soporte desde 3.18), asi que la generacion no falla;
-        # el dialecto CUDA23 (que derivaria un C++23 global) si fallaria.
         set_target_properties(mc_curand PROPERTIES
-            CUDA_SEPARABLE_COMPILATION ON
-            CUDA_STANDARD 20
-            CUDA_STANDARD_REQUIRED ON
-            CXX_STANDARD 20
-            CXX_STANDARD_REQUIRED ON)
+            CUDA_SEPARABLE_COMPILATION ON)
         target_compile_definitions(mc_curand PRIVATE ${MC_PRECISION_DEFS})
+        # Flag de estandar directo a nvcc (sin la propiedad CUDA_STANDARD).
+        target_compile_options(mc_curand PRIVATE
+            $<$<COMPILE_LANGUAGE:CUDA>:-std=c++17>)
         target_link_libraries(mc_curand PRIVATE
             CUDA::curand
             CUDA::cublas
