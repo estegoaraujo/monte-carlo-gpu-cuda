@@ -6,10 +6,14 @@
 *.exe
 *.out
 
-# Resultados generados (se conserva la carpeta data/ via .gitkeep)
+# Resultados de TRABAJO (regenerables): la carpeta data/ es temporal; sus CSV y
+# PNG se ignoran y solo se conserva la carpeta via .gitkeep.
 /data/*.csv
 /data/*.png
 !/data/.gitkeep
+
+# NOTA: la carpeta results/ (resultados "definitivos" como evidencia del
+# estudio) SI se versiona a proposito y NO se ignora aqui.
 
 # Python
 __pycache__/
