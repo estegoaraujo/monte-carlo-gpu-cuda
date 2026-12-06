@@ -41,17 +41,26 @@ ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
 #   - g++-13                         : host compiler con C++23 completo
 #   - python3 + pip + libs          : scripts de analisis (numpy/pandas/matplotlib)
 #   - git                           : conveniencia
+#
+# Ubuntu 22.04 (jammy) no trae g++-13/gcc-13 en sus repos por defecto, asi que
+# anadimos el PPA ubuntu-toolchain-r/test, que si los provee para jammy.
 # -----------------------------------------------------------------------------
 RUN apt-get update && apt-get install -y --no-install-recommends \
+        software-properties-common \
+        gnupg \
+        ca-certificates \
+    && add-apt-repository -y ppa:ubuntu-toolchain-r/test \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
         build-essential \
         cmake \
         ninja-build \
-        g++-13 \
-        gcc-13 \
         python3 \
         python3-pip \
         git \
-        ca-certificates \
+    && apt-get install -y \
+        gcc-13 \
+        g++-13 \
     && rm -rf /var/lib/apt/lists/*
 
 # Usar g++-13 / gcc-13 como compiladores por defecto (C++23 completo).
