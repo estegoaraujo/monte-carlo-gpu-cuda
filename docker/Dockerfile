@@ -86,9 +86,14 @@ RUN chmod +x docker/build_and_run.sh analysis/*.py || true
 # GTX 1650 y toda la serie GTX 16xx / RTX 20xx). Se puede cambiar al construir:
 #   docker build --build-arg CUDA_ARCH=86 -t mc-gpu -f docker/Dockerfile .
 ARG CUDA_ARCH=75
+# Precision numerica: double por defecto. Para compilar en float (estudio de
+# precision float vs double), pasar --build-arg MC_FLOAT=ON:
+#   docker build --build-arg MC_FLOAT=ON -t mc-gpu-float -f docker/Dockerfile .
+ARG MC_FLOAT=OFF
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CUDA_HOST_COMPILER=g++-13 \
         -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH} \
+        -DMC_USE_FLOAT=${MC_FLOAT} \
     && cmake --build build -j
 
 # Punto de entrada: ejecuta el flujo completo (barrido + graficas).
