@@ -108,3 +108,36 @@ materializarlo solo para una suma unica no compensa su overhead.
 
 > Entorno: GTX 1650 (sm_75), CUDA 12.4, Docker sobre WSL2. Reduccion cuBLAS
 > acotada a N<=1e7 para caber holgado en 4 GB de VRAM.
+
+## Speedup maximo (N hasta 1e9)
+
+Carpeta: `large_N_1e9/`. Caso quarter_circle (dim 1), precision `double`,
+reduccion kernel, una repeticion por punto, N de 1e3 a 1e9.
+
+Tiempo total (ms) y speedup = tiempo_CPU / tiempo_GPU:
+
+| N    | CPU (ms) | GPU (ms) | Speedup (CPU/GPU)        |
+|------|----------|----------|--------------------------|
+| 1e3  | 0.013    | 6.93     | 0.002x (GPU ~540x mas lenta) |
+| 1e4  | 0.093    | 0.996    | 0.094x                   |
+| 1e5  | 1.08     | 1.12     | ~1.0x (cruce real aqui)  |
+| 1e6  | 9.39     | 2.02     | 4.7x                     |
+| 1e7  | 93.96    | 5.66     | 16.6x                    |
+| 1e8  | 956.4    | 43.2     | 22.1x                    |
+| 1e9  | 9443.9   | 367.8    | **25.7x**                |
+
+### Analisis
+
+- **Speedup maximo ~26x** a N=1e9: la CPU tarda 9.4 s y la GPU 0.37 s.
+- **El speedup crece con N y se satura**: 4.7x -> 16.6x -> 22.1x -> 25.7x. Cada
+  salto es menor que el anterior; la GPU se acerca a su techo de rendimiento
+  (14 SMs en la GTX 1650). Mas alla de cierto N el speedup se estabiliza ~26x.
+- **A N pequeno la GPU es mucho mas lenta** (540x peor a N=1e3): todo es overhead
+  de lanzamiento de kernels, init de cuRAND y transferencias para muy poco calculo.
+- **Cruce real en N ~ 1e5**: a 1e5 hay practicamente empate (CPU 1.08 vs GPU
+  1.12 ms). El resumen automatico reporta 1e6 porque es el primer N del barrido
+  donde la GPU es estrictamente mas rapida, pero el punto de equilibrio esta
+  entre 1e5 y 1e6.
+
+Esta curva resume la tesis del proyecto: por debajo del umbral la GPU estorba
+(domina el overhead); por encima acelera hasta ~26x (domina el paralelismo).
