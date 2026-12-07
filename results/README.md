@@ -60,5 +60,51 @@ lanzamiento de kernels). Como la GPU paraleliza ese computo, amortiza su coste a
 tamaños de muestra menores. En otras palabras, **la ventaja de la GPU aparece
 antes cuanto mas costoso es evaluar el integrando**.
 
-Todos los casos se ejecutaron con precision `double` y reduccion por kernel
-(memoria compartida). Ver las subcarpetas para los CSV y las graficas.
+Todos los casos de la tabla se ejecutaron con precision `double` y reduccion por
+kernel (memoria compartida). Ver las subcarpetas para los CSV y las graficas.
+
+## Comparacion de reduccion: cuBLAS vs kernel
+
+Carpeta: `reduction_compare/` (subcarpetas `cublas/` y `kernel/`).
+
+Se compara el tiempo de la reduccion (suma de las N evaluaciones del integrando)
+con las dos estrategias, sobre el mismo caso (quarter_circle, dim 1), precision
+`double`, N hasta 1e7:
+
+- **kernel**: reduccion propia en CUDA (memoria compartida, dos fases), fusionada
+  con la generacion/evaluacion.
+- **cublas**: suma como producto escalar `cublasDdot(v, unos)`; requiere
+  materializar en VRAM el arreglo de valores y un vector de unos (2*N doubles).
+
+Tiempo de computo en GPU (`time_compute_ms`), promedio de 3 repeticiones:
+
+| N    | kernel (ms) | cuBLAS (ms) | kernel mas rapido |
+|------|-------------|-------------|-------------------|
+| 1e3  | ~0.36       | ~19         | ~53x              |
+| 1e4  | ~0.25       | ~13         | ~52x              |
+| 1e5  | ~0.31       | ~14.6       | ~47x              |
+| 1e6  | ~0.67       | ~16.6       | ~25x              |
+| 1e7  | ~4.41       | ~14.0       | ~3.2x             |
+
+### Analisis
+
+La reduccion por **kernel es mas rapida en todo el rango probado**. Dos razones:
+
+1. **cuBLAS tiene un coste fijo de ~12-13 ms** que no baja aunque N sea pequeño:
+   inicializar el handle (`cublasCreate`), reservar y rellenar el vector de unos
+   de tamaño N, y lanzar el `Ddot`. A N=1e3, casi todo ese tiempo es overhead.
+2. **El kernel fusiona la reduccion con la generacion/evaluacion**: cada hilo
+   acumula su suma parcial sin escribir un arreglo O(N) a memoria global ni crear
+   vectores auxiliares. Por eso su tiempo escala con el trabajo real (0.3 -> 4.4 ms).
+
+La brecha se estrecha al crecer N (de ~53x a ~3.2x) porque el coste fijo de
+cuBLAS se diluye. Con N mucho mayores cuBLAS podria acercarse, pero la variante
+cuBLAS necesita 2*N doubles en VRAM, lo que con 4 GB limita N a ~1e8.
+
+**Conclusion:** para este patron Monte Carlo, donde la reduccion puede fusionarse
+con la evaluacion, la reduccion propia en kernel supera a cuBLAS. cuBLAS conviene
+cuando el vector ya esta en memoria y se hacen muchas operaciones BLAS sobre el;
+materializarlo solo para una suma unica no compensa su overhead.
+
+> Entorno: GTX 1650 (sm_75), CUDA 12.4, Docker sobre WSL2. Reduccion cuBLAS
+> acotada a N<=1e7 para caber holgado en 4 GB de VRAM.
