@@ -141,3 +141,42 @@ Tiempo total (ms) y speedup = tiempo_CPU / tiempo_GPU:
 
 Esta curva resume la tesis del proyecto: por debajo del umbral la GPU estorba
 (domina el overhead); por encima acelera hasta ~26x (domina el paralelismo).
+
+## Precision: float vs double
+
+Carpeta: `precision_float/` (resultados en float). Se compara contra los datos
+en double de `large_N_1e9/`. Caso quarter_circle (dim 1), N de 1e3 a 1e8.
+
+La variante float se compila con la imagen `mc-gpu-float`
+(`docker build --build-arg MC_FLOAT=ON ...`), que define `Real = float`.
+
+Error absoluto en GPU (float promediado sobre 3 repeticiones vs double):
+
+| N    | error float (medio) | error double | Diferencia        |
+|------|---------------------|--------------|-------------------|
+| 1e3  | ~0.0157             | 0.01578      | practicamente igual |
+| 1e4  | ~0.0074             | 0.01154      | mismo orden       |
+| 1e5  | ~0.00118            | 0.00160      | mismo orden       |
+| 1e6  | ~0.00094            | 0.000116     | mismo orden       |
+| 1e7  | ~0.00028            | 0.000352     | practicamente igual |
+| 1e8  | ~0.00010            | 0.0000752    | mismo orden       |
+
+### Analisis
+
+En este rango, **float y double dan errores del mismo orden de magnitud**; el
+cambio de precision de las muestras NO degrada apreciablemente el resultado. Dos
+razones:
+
+1. **El error Monte Carlo esta dominado por el error estadistico** (~N^-1/2), que
+   es mucho mayor que el error de redondeo de float hasta N muy grande. El "ruido"
+   del muestreo tapa el efecto de la precision.
+2. **El acumulador del estimador siempre usa `double`**, aunque `Real` sea float
+   (ver codigo y README principal). Esto evita el error de redondeo catastrofico
+   que tendria una suma ingenua de millones de floats.
+
+**Conclusion:** con un acumulador en double, usar float para las muestras no
+afecta de forma apreciable la precision en el rango probado (hasta 1e8), porque
+domina el error estadistico. El efecto de redondeo de float se volveria visible
+si el acumulador fuese float, a N >> 1e9, o con integrandos de magnitudes muy
+dispares. (float si puede ser util por memoria/ancho de banda, no se estudio aqui
+el impacto en tiempo.)
