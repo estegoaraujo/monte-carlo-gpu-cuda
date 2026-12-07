@@ -123,6 +123,13 @@ deja en `data/` el CSV y las gráficas. Para extraer los resultados al host:
 docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu
 ```
 
+> **Compatibilidad de GPU:** por defecto la imagen se compila para varias
+> arquitecturas (Turing, Ampere y Ada: `75;80;86;89`), así funciona en casi
+> cualquier GPU NVIDIA moderna sin configuración extra. Si tu GPU es muy nueva
+> (Hopper = 90) o muy antigua (Volta = 70), o quieres un build más rápido para una
+> sola arquitectura, pásala al construir:
+> `docker build --build-arg CUDA_ARCH=86 -t mc-gpu -f docker/Dockerfile .`
+
 ### Opciones del script
 
 ```bash
