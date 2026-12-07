@@ -82,10 +82,17 @@ RUN chmod +x docker/build_and_run.sh analysis/*.py || true
 # Compilacion en tiempo de build (asi el contenedor arranca listo). Si por
 # alguna razon se quisiera recompilar en runtime, build_and_run.sh lo hace.
 # Nota: la compilacion de CUDA no requiere GPU presente, solo el toolkit.
-# Arquitectura(s) CUDA para las que compilar. Por defecto 75 (Turing, cubre la
-# GTX 1650 y toda la serie GTX 16xx / RTX 20xx). Se puede cambiar al construir:
-#   docker build --build-arg CUDA_ARCH=86 -t mc-gpu -f docker/Dockerfile .
-ARG CUDA_ARCH=75
+# Arquitectura(s) CUDA para las que compilar. Por defecto compilamos para VARIAS
+# arquitecturas (Turing, Ampere y Ada) para que el binario funcione en casi
+# cualquier GPU NVIDIA moderna sin que el evaluador tenga que saber su modelo:
+#   75 = Turing  (GTX 16xx, RTX 20xx)   80 = Ampere A100
+#   86 = Ampere  (RTX 30xx)             89 = Ada (RTX 40xx)
+# Esto hace el build un poco mas lento pero evita el error
+# "no kernel image is available for execution on the device" en otras GPUs.
+# Para acelerar el build a una sola arquitectura concreta, pasar --build-arg:
+#   docker build --build-arg CUDA_ARCH=75 -t mc-gpu -f docker/Dockerfile .   # solo tu GPU
+# Para una GPU muy nueva (Hopper=90) o muy vieja (Volta=70), usar su valor.
+ARG CUDA_ARCH="75;80;86;89"
 # Precision numerica: double por defecto. Para compilar en float (estudio de
 # precision float vs double), pasar --build-arg MC_FLOAT=ON:
 #   docker build --build-arg MC_FLOAT=ON -t mc-gpu-float -f docker/Dockerfile .
