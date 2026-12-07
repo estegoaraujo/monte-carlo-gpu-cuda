@@ -18,6 +18,43 @@ cuyo error decae teóricamente como $\sim N^{-1/2}$, independientemente de la
 dimensión. Validamos contra el valor analítico conocido y estudiamos tanto el
 **desempeño** (tiempo vs $N$) como la **precisión** (error vs $N$).
 
+La propuesta original del proyecto está en
+[`Propuesta_Proyecto_30_Monte_Carlo_GPU.pdf`](Propuesta_Proyecto_30_Monte_Carlo_GPU.pdf).
+
+## Resultados (validados en GPU real)
+
+Todo el estudio se ejecutó en una **NVIDIA GeForce GTX 1650** (Turing, `sm_75`,
+4 GB VRAM) vía Docker sobre Windows + WSL2. Los CSV y las gráficas están en
+[`results/`](results/), con el análisis completo en
+[`results/README.md`](results/README.md).
+
+**Umbral de speedup** (primer $N$ donde la GPU supera a la CPU):
+
+| Integrando        | Dim | Umbral (GPU > CPU) |
+|-------------------|-----|--------------------|
+| `quarter_circle`  | 1   | $N \approx 10^6$   |
+| `exp_x`           | 1   | $N \approx 10^6$   |
+| `sum_coords`      | 6   | $N \approx 10^5$   |
+| `unit_ball`       | 4   | $N \approx 10^5$   |
+
+Hallazgos principales:
+
+- **La GPU gana antes cuanto más cuesta evaluar el integrando.** Los casos 1D
+  cruzan en $N\approx10^6$; los multidimensionales (4D, 6D) cruzan un orden de
+  magnitud antes ($N\approx10^5$), porque cada muestra exige más generación y
+  cómputo, que es justo lo que la GPU paraleliza.
+- **Speedup máximo ~26×** a $N=10^9$ (CPU 9.4 s → GPU 0.37 s). El speedup crece
+  con $N$ y se satura cerca del techo de los 14 SMs de la GTX 1650.
+- **Reducción kernel vs cuBLAS:** la reducción propia en kernel es 3–53× más
+  rápida que cuBLAS en este patrón, porque cuBLAS arrastra un coste fijo
+  (~12-13 ms) de handle + vector de unos, mientras el kernel fusiona la
+  reducción con la evaluación sin materializar un arreglo $O(N)$.
+- **float vs double:** en el rango probado (hasta $10^8$) ambos dan error del
+  mismo orden, porque domina el error estadístico ($\sim N^{-1/2}$) y el
+  acumulador siempre usa `double`. El redondeo de float solo se notaría con
+  acumulador en float, $N\gg10^9$, o integrandos mal escalados.
+- **Convergencia $\sim N^{-1/2}$ confirmada** en los cuatro integrandos.
+
 ## Integrandos implementados
 
 | Nombre          | Definición                              | Dominio       | Valor analítico     |
@@ -47,7 +84,14 @@ monte-carlo-gpu-cuda/
 ├── analysis/
 │   ├── benchmark_sweep.py       # barrido de N en escala log, CPU y GPU
 │   └── plot_results.py          # gráficas tiempo vs N y error vs N
-├── data/                        # resultados generados (CSV + PNG)
+├── results/                     # resultados definitivos (evidencia, versionados)
+│   ├── README.md                # análisis completo de las 4 pruebas
+│   ├── quarter_circle_d1/  exp_x_d1/  sum_coords_d6/  unit_ball_d4/
+│   ├── reduction_compare/       # cuBLAS vs kernel
+│   ├── large_N_1e9/             # speedup máximo hasta N=1e9
+│   └── precision_float/         # estudio float vs double
+├── data/                        # resultados de trabajo (regenerables, ignorados)
+├── Propuesta_Proyecto_30_Monte_Carlo_GPU.pdf   # propuesta del proyecto
 ├── CMakeLists.txt
 └── README.md
 ```
@@ -135,11 +179,16 @@ error de redondeo y distorsiona tanto la precisión como la comparación de la
 reducción. Para estudiar ese efecto se puede compilar en `float`:
 
 ```bash
+# Local:
 cmake -S . -B build_float -DMC_USE_FLOAT=ON && cmake --build build_float -j
+
+# Con Docker (imagen separada en float):
+docker build --build-arg MC_FLOAT=ON -t mc-gpu-float -f docker/Dockerfile .
 ```
 
-El acumulador del estimador en CPU siempre usa `double` para medir el error de
-forma limpia, aunque la evaluación del integrando use `Real = float`.
+El acumulador del estimador siempre usa `double` (en CPU y GPU) para medir el
+error de forma limpia, aunque la evaluación del integrando use `Real = float`.
+Ver el estudio empírico en [`results/README.md`](results/README.md).
 
 ## Correctitud (sanitizers)
 
@@ -166,7 +215,8 @@ time_compute_ms, time_h2d_ms, time_d2h_ms, time_total_ms, reduction, seed
 Las filas de CPU dejan en `0` las columnas de transferencia, de modo que ambas
 implementaciones comparten el mismo formato.
 
-> **Nota de entorno:** este repo se desarrolló en un sandbox sin GPU. La parte de
-> CPU (incluidos los sanitizers y el barrido) se compiló y ejecutó allí; la parte
-> de GPU está escrita para `nvcc` + GPU y se compila/ejecuta en el contenedor o en
-> una máquina con CUDA.
+> **Nota de entorno:** el esqueleto se desarrolló en un sandbox sin GPU (donde se
+> compiló y ejecutó la parte de CPU con sanitizers y el barrido). La parte de GPU
+> (CUDA/cuRAND/cuBLAS) se compiló y **ejecutó en una GPU NVIDIA real** (GeForce
+> GTX 1650, `sm_75`) vía Docker sobre WSL2; todos los resultados de `results/`
+> provienen de esa ejecución.
