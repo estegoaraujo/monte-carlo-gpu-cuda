@@ -1,0 +1,80 @@
+# =============================================================================
+# CI del Proyecto 30: Monte Carlo GPU (CUDA/cuRAND) vs CPU (C++23)
+#
+# Los runners de GitHub Actions NO tienen GPU NVIDIA, asi que el CI valida lo
+# que SI se puede sin GPU:
+#   1. Compila la parte de CPU (mc_cpu) en C++23.
+#   2. Compila y EJECUTA mc_cpu_asan bajo -fsanitize=address,undefined
+#      (requisito de correctitud del proyecto) sobre un N pequeno.
+#   3. Corre un barrido corto de CPU y comprueba que el CSV se genera y que el
+#      error converge razonablemente hacia el valor analitico.
+#   4. (job aparte) Verifica que el Dockerfile construye la parte de CPU.
+#
+# La parte de GPU se compila/ejecuta en la maquina del evaluador con
+# `docker run --gpus all` (ver README) o localmente con CUDA instalado.
+# =============================================================================
+name: ci
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+
+jobs:
+  cpu-build-and-sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake g++-13 python3
+
+      - name: Configurar y compilar (CPU)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=g++-13 -DMC_ENABLE_CUDA=OFF
+          cmake --build build -j
+
+      - name: Ejecutar bajo AddressSanitizer + UBSan
+        run: |
+          # N pequeno: lo importante es que no haya errores de memoria ni UB.
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
+            ./build/mc_cpu_asan --integrand unit_ball --dim 5 --N 200000 \
+            --csv /tmp/asan.csv --no-append
+          echo "Sanitizers: sin errores."
+
+      - name: Barrido corto de CPU + verificacion de convergencia
+        run: |
+          python3 analysis/benchmark_sweep.py \
+            --cpu-bin build/mc_cpu --gpu-bin __no_gpu__ \
+            --integrand quarter_circle --dim 1 \
+            --nmin 1000 --nmax 1000000 --npoints 4 \
+            --repeats 1 --csv data/ci_results.csv --fresh
+          test -s data/ci_results.csv
+          python3 - <<'PY'
+          import csv
+          rows = list(csv.DictReader(open("data/ci_results.csv")))
+          assert rows, "CSV vacio"
+          # El error del N mas grande debe ser pequeno (< 1e-2 para quarter_circle).
+          big = max(rows, key=lambda r: int(r["N"]))
+          err = float(big["abs_error"])
+          print(f"N={big['N']} abs_error={err}")
+          assert err < 1e-2, f"error demasiado alto: {err}"
+          print("Convergencia OK")
+          PY
+
+  docker-cpu-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir imagen Docker (compila CPU + GPU con el toolkit)
+        run: |
+          docker build -t mc-gpu -f docker/Dockerfile .
+      - name: Ejecutar el flujo en modo --cpu-only
+        run: |
+          docker run --rm mc-gpu bash docker/build_and_run.sh \
+            --cpu-only --nmax 1000000 --npoints 4 --repeats 1

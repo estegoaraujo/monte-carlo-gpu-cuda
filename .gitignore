@@ -1,0 +1,28 @@
+# Build
+/build/
+/build_cmake/
+*.o
+*.obj
+*.exe
+*.out
+
+# Resultados de TRABAJO (regenerables): la carpeta data/ es temporal; sus CSV y
+# PNG se ignoran y solo se conserva la carpeta via .gitkeep.
+/data/*.csv
+/data/*.png
+!/data/.gitkeep
+
+# NOTA: la carpeta results/ (resultados "definitivos" como evidencia del
+# estudio) SI se versiona a proposito y NO se ignora aqui.
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editores / SO
+.vscode/
+.idea/
+.DS_Store
+*.swp
