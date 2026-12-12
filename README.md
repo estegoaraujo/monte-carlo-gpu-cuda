@@ -139,6 +139,132 @@ docker run --rm --gpus all mc-gpu bash docker/build_and_run.sh \
     --repeats 3 --reduction cublas --rng philox
 ```
 
+## Guía de ejecución: cómo compilar y cómo generar cada prueba
+
+Esta sección es el paso a paso para reproducir todo el estudio. Asume que estás
+en la raíz del repositorio y que tienes Docker con soporte de GPU NVIDIA
+(`nvidia-container-toolkit`). Todos los resultados ya generados están en
+[`results/`](results/) como referencia.
+
+### Paso 0 — Compilar (construir la imagen Docker)
+
+Un solo comando compila la versión de CPU y la de GPU dentro del contenedor:
+
+```bash
+docker build -t mc-gpu -f docker/Dockerfile .
+```
+
+- La compilación de CUDA **no requiere GPU presente**, solo el toolkit (incluido
+  en la imagen base `nvidia/cuda:12.4.1-devel`).
+- Por defecto compila para varias arquitecturas (`75;80;86;89`); ver la nota de
+  "Compatibilidad de GPU" más arriba si tu GPU es distinta.
+- Para verificar que la imagen es autosuficiente (como en una máquina nueva),
+  se puede construir sin caché: `docker build --no-cache -t mc-gpu -f docker/Dockerfile .`
+
+> Todas las ejecuciones usan `-v "$PWD/data:/work/data"` para que el CSV y las
+> gráficas queden en la carpeta `data/` del host. En Linux, tras cada corrida los
+> archivos pueden quedar como `root`; recupéralos con
+> `sudo chown -R $USER:$USER data/`.
+
+### Paso 1 — Ejecución por defecto (umbral de speedup, caso base)
+
+```bash
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu
+```
+
+Corre el barrido `quarter_circle` (1D), N de 1e3 a 1e8, 3 repeticiones, CPU vs
+GPU. Al final imprime el umbral de speedup y deja en `data/`:
+`results.csv`, `time_vs_N_quarter_circle_d1.png`, `error_vs_N_quarter_circle_d1.png`.
+
+### Prueba (a) — Los cuatro integrandos
+
+```bash
+# a.1  Cuarto de circulo (pi), 1D  -- es tambien el caso por defecto del Paso 1
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu \
+  bash docker/build_and_run.sh --integrand quarter_circle --dim 1
+
+# a.2  e^x, 1D
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu \
+  bash docker/build_and_run.sh --integrand exp_x --dim 1
+
+# a.3  Suma de coordenadas, 6D
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu \
+  bash docker/build_and_run.sh --integrand sum_coords --dim 6
+
+# a.4  Bola unidad, 4D
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu \
+  bash docker/build_and_run.sh --integrand unit_ball --dim 4
+```
+
+### Prueba (b) — Reducción cuBLAS vs kernel
+
+Mismo caso con las dos estrategias de reducción (N acotado a 1e7 para caber en
+4 GB de VRAM con la variante cuBLAS):
+
+```bash
+# b.1  Reduccion con cuBLAS
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu \
+  bash docker/build_and_run.sh --integrand quarter_circle --dim 1 \
+  --reduction cublas --nmax 10000000 --npoints 5
+
+# b.2  Reduccion con kernel (mismo rango, para comparar)
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu \
+  bash docker/build_and_run.sh --integrand quarter_circle --dim 1 \
+  --reduction kernel --nmax 10000000 --npoints 5
+```
+
+### Prueba (c) — N grande (speedup máximo, hasta 1e9)
+
+```bash
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu \
+  bash docker/build_and_run.sh --integrand quarter_circle --dim 1 \
+  --reduction kernel --nmin 1000 --nmax 1000000000 --npoints 7 --repeats 1
+```
+
+> A N=1e9 la CPU es secuencial y tarda varios segundos por corrida; por eso aquí
+> usamos `--repeats 1`. Usar `--reduction kernel` (no cuBLAS), que es el único
+> viable a ese tamaño con 4 GB de VRAM.
+
+### Prueba (d) — Precisión float vs double
+
+La precisión se fija al compilar, así que se construye una imagen aparte en float:
+
+```bash
+# d.1  Construir imagen en modo float
+docker build --build-arg MC_FLOAT=ON -t mc-gpu-float -f docker/Dockerfile .
+
+# d.2  Ejecutar el barrido con la imagen float
+docker run --rm --gpus all -v "$PWD/data:/work/data" mc-gpu-float \
+  bash docker/build_and_run.sh --integrand quarter_circle --dim 1 \
+  --reduction kernel --nmax 100000000 --npoints 6 --repeats 3
+```
+
+Comparar el `abs_error` del CSV resultante contra el de un barrido en `double`
+(imagen `mc-gpu`) con el mismo rango.
+
+### Parámetros disponibles de `build_and_run.sh`
+
+| Parámetro      | Qué hace                                   | Valores / ejemplo              |
+|----------------|--------------------------------------------|--------------------------------|
+| `--integrand`  | Función a integrar                         | `quarter_circle`, `exp_x`, `sum_coords`, `unit_ball` |
+| `--dim`        | Dimensión (para los multidimensionales)    | `--dim 4`                      |
+| `--nmin`/`--nmax` | Rango de N (escala logarítmica)         | `--nmin 1000 --nmax 1000000000`|
+| `--npoints`    | Número de valores de N en el barrido       | `--npoints 7`                  |
+| `--repeats`    | Repeticiones por punto (se promedian)      | `--repeats 3`                  |
+| `--reduction`  | Estrategia de suma                         | `kernel`, `cublas`             |
+| `--rng`        | Generador de números aleatorios en GPU     | `philox`, `xorwow`             |
+| `--cpu-only`   | Ejecutar solo la CPU (sin GPU)             | (sin valor)                    |
+
+### Verificación de correctitud (sanitizers)
+
+La versión de CPU se comprueba con AddressSanitizer + UndefinedBehaviorSanitizer
+dentro del contenedor:
+
+```bash
+docker run --rm mc-gpu bash -lc \
+  'ASAN_OPTIONS=detect_leaks=1 ./build/mc_cpu_asan --integrand unit_ball --dim 5 --N 200000'
+```
+
 ## Uso local sin Docker
 
 ```bash
